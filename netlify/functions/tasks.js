@@ -46,7 +46,15 @@ export default async (req) => {
     const data = (await blobs.get(key, { type: "json" })) || [];
     const idx = data.findIndex((t) => t.id === id);
     if (idx === -1) return json(404, { error: "Task tidak ditemukan." });
-    if (typeof done === "boolean") data[idx].done = done;
+    if (typeof done === "boolean") {
+      data[idx].done = done;
+      if (done && !data[idx].doneAt) {
+        const offset = Number(process.env.APP_TZ_OFFSET ?? 7);
+        const now = new Date(Date.now() + offset * 60 * 60 * 1000);
+        data[idx].doneAt = `${String(now.getUTCHours()).padStart(2, "0")}:${String(now.getUTCMinutes()).padStart(2, "0")}`;
+      }
+      if (!done) data[idx].doneAt = null;
+    }
     if (typeof inProgress === "boolean") data[idx].inProgress = inProgress;
     if (typeof notified === "boolean") data[idx].notified = notified;
     await blobs.setJSON(key, data);
