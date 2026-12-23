@@ -19,6 +19,8 @@ function toMinutes(hhmm) {
   return h * 60 + m;
 }
 
+const REPEAT_EVERY_MIN = 60; // reminder ulang tiap 1 jam selama task masih di Progres
+
 async function sendTelegram(text) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
@@ -42,12 +44,32 @@ export default async () => {
   let changed = false;
 
   for (const task of data) {
-    if (task.done || task.notified || !task.time) continue;
+    if (task.done || !task.time) continue;
     const taskMin = toMinutes(task.time);
-    // Kirim kalau waktunya sudah lewat/pas, dan masih dalam jendela 15 menit terakhir
-    if (taskMin <= totalMin && totalMin - taskMin < 15) {
-      await sendTelegram(`⏰ <b>Waktunya:</b> ${task.text} (${task.time})`);
-      task.notified = true;
+
+    // 1) Reminder pertama: pas jamnya tiba (dalam jendela 15 menit)
+    if (!task.notified) {
+      if (taskMin <= totalMin && totalMin - taskMin < 15) {
+        await sendTelegram(`⏰ <b>Waktunya:</b> ${task.text} (${task.time})`);
+        task.notified = true;
+        task.lastNotifiedMin = totalMin;
+        task.remindCount = 1;
+        changed = true;
+      }
+      continue;
+    }
+
+    // 2) Reminder ulang tiap 1 jam selama masih di Progres (belum dipindah ke Done)
+    const last = typeof task.lastNotifiedMin === "number" ? task.lastNotifiedMin : taskMin;
+    if (totalMin - last >= REPEAT_EVERY_MIN) {
+      const lewat = totalMin - taskMin;
+      const jam = Math.floor(lewat / 60), menit = lewat % 60;
+      const durasi = jam ? `${jam} jam${menit ? " " + menit + " menit" : ""}` : `${menit} menit`;
+      await sendTelegram(
+        `🔁 <b>Masih di Progres nih bestie!</b>\n${task.text} (jadwal ${task.time}, udah lewat ${durasi})\nKalo udah kelar, geser ke <b>Done</b> ya biar reminder-nya berhenti 💅`
+      );
+      task.lastNotifiedMin = totalMin;
+      task.remindCount = (task.remindCount || 1) + 1;
       changed = true;
     }
   }
