@@ -4,3 +4,6 @@
 
 [functions."scheduled-reminder"]
   schedule = "*/15 * * * *"
+
+[functions."monthly-cleanup"]
+  schedule = "0 0 1 * *"
