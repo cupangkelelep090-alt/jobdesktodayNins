@@ -68,7 +68,7 @@
 
   /* board */
   .board{display:flex;gap:14px;overflow-x:auto;align-items:flex-start;padding-bottom:10px;scroll-snap-type:x mandatory}
-  .list{flex:0 0 300px;max-width:300px;background:var(--list);backdrop-filter:blur(8px);border-radius:18px;padding:10px;
+  .list{flex:1 1 300px;min-width:280px;background:var(--list);backdrop-filter:blur(8px);border-radius:18px;padding:10px;
     border:2.5px solid var(--ink);box-shadow:5px 5px 0 var(--ink);scroll-snap-align:start;animation:dropIn .6s cubic-bezier(.34,1.56,.64,1) both}
   .list:nth-child(2){animation-delay:.1s}.list:nth-child(3){animation-delay:.2s}
   @keyframes dropIn{from{opacity:0;transform:translateY(-30px) rotate(-3deg)}to{opacity:1;transform:none}}
@@ -248,25 +248,10 @@
         <div class="empty" id="done-empty">Drag card ke sini kalo udah kelar 🎉</div>
       </div>
 
-      <div class="list tomorrow" data-zone="tomorrow">
-        <div class="list-head"><div class="list-title">🌙 Besok</div><span class="count" id="tomorrow-count">0</span></div>
-        <div class="cards" id="tomorrow-list"></div>
-        <div class="empty" id="tomorrow-empty">Belum ada rencana besok ☁️</div>
-        <button class="add-trigger" data-col="tomorrow">+ Tambah kartu</button>
-        <div class="composer" id="tomorrow-composer">
-          <textarea id="tomorrow-input" placeholder="Rencana buat besok..."></textarea>
-          <div class="comp-row">
-            <input type="time" id="tomorrow-time" title="Jam reminder Telegram" />
-            <button class="btn" id="tomorrow-add">Tambah</button>
-            <button class="btn-x" data-close="tomorrow">×</button>
-          </div>
-          <div class="hint">⏰ Isi jam biar di-reminder ke Telegram</div>
-        </div>
-      </div>
     </div>
 
     <div class="footnote">
-      <div>🖱️ Drag card antar kolom: ke <b>Progres</b> = lagi dikerjain, ke <b>Done</b> = selesai, ke <b>Besok</b> = pindah jadwal</div>
+      <div>🖱️ Drag card antar kolom: ke <b>Progres</b> = lagi dikerjain, ke <b>Done</b> = selesai, balik ke <b>To Do</b> = reset</div>
       <div>📲 Begitu reminder Telegram terkirim, card otomatis geser ke <b>Progres</b></div>
       <div>📲 Reminder Telegram dicek otomatis tiap 15 menit sesuai jam yang kamu set</div>
     </div>
@@ -304,7 +289,7 @@
     else el.textContent="Yakin udah malam gini kerja Senggg?";
   }
 
-  const columns={ today:{date:TODAY,tasks:[]}, tomorrow:{date:TOMORROW,tasks:[]} };
+  const columns={ today:{date:TODAY,tasks:[]} };
   const LABEL_COLORS=["#ff5fa2","#8b5cf6","#c6ff3d","#3de0ff","#ffd93d","#ff8a3d"];
   function labelFor(id){let s=0;String(id).split("").forEach(c=>s+=c.charCodeAt(0));return [LABEL_COLORS[s%6],LABEL_COLORS[(s+3)%6]];}
 
@@ -325,7 +310,7 @@
   }
 
   async function loadColumn(colId){
-    const res=await fetch(`${API}?date=${columns[colId].date}`);
+    const res=await fetch(`${API}?date=${columns[colId].date}&_=${Date.now()}`,{cache:"no-store"});
     const data=await res.json();
     columns[colId].tasks=data.tasks||[];
     renderAll();
@@ -356,7 +341,6 @@
         </div>
       </div>
       <div class="card-actions">
-        <button class="icon-btn move" title="Pindah ke ${isToday?"Besok":"Hari ini"}">${isToday?"\u2192":"\u2190"}</button>
         <button class="icon-btn del" title="Hapus">×</button>
       </div>`;
     el.querySelector(".card-text").textContent=task.text;
@@ -364,7 +348,6 @@
       if(!task.done) confetti(e.clientX,e.clientY);
       toggleCard(colId,task.id,!task.done);
     });
-    el.querySelector(".move").addEventListener("click",()=>moveCard(colId,isToday?"tomorrow":"today",task));
     el.querySelector(".del").addEventListener("click",()=>{
       el.animate([{transform:"scale(1)",opacity:1},{transform:"scale(.6) rotate(-8deg)",opacity:0}],{duration:250}).onfinish=()=>deleteCard(colId,task.id);
     });
@@ -385,7 +368,6 @@
     fill("todo-list","todo-empty","todo-count",t.filter(x=>!x.done&&!isProg(x)),"today");
     fill("progress-list","progress-empty","progress-count",t.filter(isProg),"today");
     fill("done-list","done-empty","done-count",t.filter(x=>x.done),"today");
-    fill("tomorrow-list","tomorrow-empty","tomorrow-count",columns.tomorrow.tasks,"tomorrow");
     updateTodayStats();
   }
 
@@ -438,7 +420,7 @@
 
   let dragPayload=null;
   function setupDragTargets(){
-    const zones={"todo-list":"todo","progress-list":"progress","done-list":"done","tomorrow-list":"tomorrow"};
+    const zones={"todo-list":"todo","progress-list":"progress","done-list":"done"};
     Object.entries(zones).forEach(([listId,zone])=>{
       const list=document.getElementById(listId);
       list.addEventListener("dragover",e=>{e.preventDefault();list.classList.add("drag-over");});
@@ -448,9 +430,6 @@
         if(!dragPayload) return;
         const {id,from}=dragPayload; dragPayload=null;
         const task=columns[from].tasks.find(t=>t.id===id); if(!task) return;
-        if(zone==="tomorrow"){ if(from!=="tomorrow") moveCard(from,"tomorrow",task); return; }
-        // ke kolom hari ini (todo/done)
-        if(from==="tomorrow"){ moveCard("tomorrow","today",task); return; }
         if(zone==="progress"){ if(!isProg(task)){ patchTask("today",{id,done:false,inProgress:true}); toast("Gas, lagi dikerjain ⏳"); } return; }
         if(zone==="todo"){ if(task.done||isProg(task)){ patchTask("today",{id,done:false,inProgress:false,notified:false}); toast("Balik ke To Do 🔁"); } return; }
         const wantDone=zone==="done";
@@ -470,7 +449,7 @@
     document.getElementById(`${col}-composer`).classList.remove("open");
     document.querySelector(`.add-trigger[data-col="${col}"]`).style.display="block";
   }));
-  ["today","tomorrow"].forEach(col=>{
+  ["today"].forEach(col=>{
     document.getElementById(`${col}-add`).addEventListener("click",()=>addCard(col));
     document.getElementById(`${col}-input`).addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();addCard(col);}});
   });
@@ -479,7 +458,7 @@
   async function loadHistoryStrip(){
     const strip=document.getElementById("history-strip");
     try{
-      const res=await fetch(HISTORY_API); const data=await res.json();
+      const res=await fetch(HISTORY_API+"?_="+Date.now(),{cache:"no-store"}); const data=await res.json();
       const history=(data.history||[]).filter(h=>h.date!==TODAY&&h.date!==TOMORROW);
       if(!history.length){strip.innerHTML=`<span class="history-empty">Belum ada riwayat sebelumnya.</span>`;return;}
       strip.innerHTML="";
@@ -497,7 +476,7 @@
     if(chipEl) chipEl.classList.add("active");
     document.getElementById("readonly-note").style.display="block";
     document.getElementById("readonly-date").textContent=formatDateLabel(date);
-    const res=await fetch(`${API}?date=${date}`); const data=await res.json();
+    const res=await fetch(`${API}?date=${date}&_=${Date.now()}`,{cache:"no-store"}); const data=await res.json();
     const list=document.getElementById("history-list"), tasks=data.tasks||[];
     list.innerHTML=""; document.getElementById("history-empty").style.display=tasks.length?"none":"block";
     sortByTime(tasks).forEach((task,i)=>{
@@ -525,7 +504,8 @@
   setGreeting();
   document.getElementById("datestamp").textContent="📅 "+formatDateLabel(TODAY);
   setupDragTargets();
-  loadColumn("today"); loadColumn("tomorrow");
+  loadColumn("today");
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) loadColumn("today"); });
   // auto-refresh biar card yang udah di-notif Telegram geser sendiri ke Progres
   setInterval(()=>{ if(document.getElementById("board-panel").style.display!=="none") loadColumn("today"); },60000);
 
