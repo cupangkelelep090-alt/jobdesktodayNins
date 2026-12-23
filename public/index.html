@@ -103,6 +103,13 @@
   .badge{font-size:11px;font-weight:800;padding:3px 8px;border-radius:999px;border:1.5px solid var(--ink);display:inline-flex;gap:4px;align-items:center}
   .time-badge{background:var(--yellow)}
   .notified-badge{background:var(--cyan)}
+  .list.progress-list{background:rgba(255,236,170,.78)}
+  .list.progress-list .list-title .emo{display:inline-block;animation:spin 3s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .card.inprogress{border-color:var(--orange);box-shadow:3px 3px 0 var(--orange)}
+  .card.inprogress:hover{box-shadow:5px 5px 0 var(--orange)}
+  #bgfx{position:fixed;inset:0;z-index:0;pointer-events:none}
+  .stat:nth-child(5){background:#ffe3a3}
   .card-actions{display:flex;flex-direction:column;gap:4px;opacity:0;transition:.2s}
   .card:hover .card-actions{opacity:1}
   @media (hover:none){.card-actions{opacity:1}}
@@ -155,6 +162,7 @@
 </style>
 </head>
 <body>
+<canvas id="bgfx"></canvas>
 <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
 <div class="sticker" style="top:18%;left:4%">✨</div>
 <div class="sticker" style="bottom:12%;left:46%;animation-delay:-3s">💖</div>
@@ -181,6 +189,7 @@
       <div class="stat"><div class="n" id="stat-done">0</div><div class="l">Selesai</div></div>
       <div class="stat"><div class="n" id="stat-pending">0</div><div class="l">Belum</div></div>
       <div class="stat"><div class="n" id="stat-scheduled">0</div><div class="l">Terjadwal</div></div>
+      <div class="stat"><div class="n" id="stat-progress">0</div><div class="l">Progres</div></div>
     </div>
   </div>
 
@@ -202,6 +211,12 @@
           </div>
           <div class="hint">⏰ Isi jam biar di-reminder ke Telegram</div>
         </div>
+      </div>
+
+      <div class="list progress-list" data-zone="progress">
+        <div class="list-head"><div class="list-title"><span class="emo">⏳</span> Progres</div><span class="count" id="progress-count">0</span></div>
+        <div class="cards" id="progress-list"></div>
+        <div class="empty" id="progress-empty">Task yang udah di-notif Telegram otomatis geser ke sini 📲</div>
       </div>
 
       <div class="list done-list" data-zone="done">
@@ -228,7 +243,8 @@
     </div>
 
     <div class="footnote">
-      <div>🖱️ Drag card antar kolom: ke <b>Done</b> = selesai, ke <b>Besok</b> = pindah jadwal</div>
+      <div>🖱️ Drag card antar kolom: ke <b>Progres</b> = lagi dikerjain, ke <b>Done</b> = selesai, ke <b>Besok</b> = pindah jadwal</div>
+      <div>📲 Begitu reminder Telegram terkirim, card otomatis geser ke <b>Progres</b></div>
       <div>📲 Reminder Telegram dicek otomatis tiap 15 menit sesuai jam yang kamu set</div>
     </div>
   </section>
@@ -292,11 +308,16 @@
     renderAll();
   }
 
+  const isProg=t=>!t.done&&(t.inProgress||t.notified);
+  async function patchTask(colId,fields){
+    const res=await fetch(`${API}?date=${columns[colId].date}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(fields)});
+    const data=await res.json(); columns[colId].tasks=data.tasks||[]; renderAll();
+  }
   function sortByTime(arr){return arr.slice().sort((a,b)=>(a.time||"99:99").localeCompare(b.time||"99:99"));}
 
   function buildCard(task,colId){
     const el=document.createElement("div");
-    el.className="card"+(task.done?" done":"");
+    el.className="card"+(task.done?" done":"")+(isProg(task)?" inprogress":"");
     el.draggable=true; el.dataset.id=task.id;
     const [c1,c2]=labelFor(task.id);
     const isToday=colId==="today";
@@ -337,7 +358,8 @@
 
   function renderAll(){
     const t=columns.today.tasks;
-    fill("todo-list","todo-empty","todo-count",t.filter(x=>!x.done),"today");
+    fill("todo-list","todo-empty","todo-count",t.filter(x=>!x.done&&!isProg(x)),"today");
+    fill("progress-list","progress-empty","progress-count",t.filter(isProg),"today");
     fill("done-list","done-empty","done-count",t.filter(x=>x.done),"today");
     fill("tomorrow-list","tomorrow-empty","tomorrow-count",columns.tomorrow.tasks,"tomorrow");
     updateTodayStats();
@@ -381,12 +403,13 @@
     document.getElementById("stat-done").textContent=done;
     document.getElementById("stat-pending").textContent=total-done;
     document.getElementById("stat-scheduled").textContent=t.filter(x=>x.time).length;
+    document.getElementById("stat-progress").textContent=t.filter(isProg).length;
     document.getElementById("progress-bar").style.width=total?(done/total*100)+"%":"0%";
   }
 
   let dragPayload=null;
   function setupDragTargets(){
-    const zones={"todo-list":"todo","done-list":"done","tomorrow-list":"tomorrow"};
+    const zones={"todo-list":"todo","progress-list":"progress","done-list":"done","tomorrow-list":"tomorrow"};
     Object.entries(zones).forEach(([listId,zone])=>{
       const list=document.getElementById(listId);
       list.addEventListener("dragover",e=>{e.preventDefault();list.classList.add("drag-over");});
@@ -399,6 +422,8 @@
         if(zone==="tomorrow"){ if(from!=="tomorrow") moveCard(from,"tomorrow",task); return; }
         // ke kolom hari ini (todo/done)
         if(from==="tomorrow"){ moveCard("tomorrow","today",task); return; }
+        if(zone==="progress"){ if(!isProg(task)){ patchTask("today",{id,done:false,inProgress:true}); toast("Gas, lagi dikerjain ⏳"); } return; }
+        if(zone==="todo"){ if(task.done||isProg(task)){ patchTask("today",{id,done:false,inProgress:false,notified:false}); toast("Balik ke To Do 🔁"); } return; }
         const wantDone=zone==="done";
         if(task.done!==wantDone){ if(wantDone) confetti(e.clientX,e.clientY); toggleCard("today",id,wantDone); }
       });
@@ -471,6 +496,35 @@
   document.getElementById("datestamp").textContent="📅 "+formatDateLabel(TODAY);
   setupDragTargets();
   loadColumn("today"); loadColumn("tomorrow");
+  // auto-refresh biar card yang udah di-notif Telegram geser sendiri ke Progres
+  setInterval(()=>{ if(document.getElementById("board-panel").style.display!=="none") loadColumn("today"); },60000);
+
+  /* ===== animasi background: partikel + bintang ===== */
+  (function(){
+    const cv=document.getElementById("bgfx"), ctx=cv.getContext("2d");
+    const EMO=["✨","⭐","💫","🌟","💖","⚡","🔥","🎯"];
+    let W,H,parts=[];
+    function resize(){W=cv.width=innerWidth;H=cv.height=innerHeight;}
+    addEventListener("resize",resize);resize();
+    function mk(){const emoji=Math.random()<.25;return{x:Math.random()*W,y:H+20+Math.random()*80,r:emoji?0:2+Math.random()*5,e:emoji?EMO[Math.floor(Math.random()*EMO.length)]:null,
+      vy:.25+Math.random()*.6,vx:(Math.random()-.5)*.3,a:.35+Math.random()*.5,rot:Math.random()*6.28,vr:(Math.random()-.5)*.02,sz:14+Math.random()*14,
+      c:["#ffffff","#ffd93d","#c6ff3d","#3de0ff","#ff5fa2"][Math.floor(Math.random()*5)]};}
+    for(let i=0;i<55;i++){const p=mk();p.y=Math.random()*H;parts.push(p);}
+    let t=0;
+    function draw(){
+      t+=.016; ctx.clearRect(0,0,W,H);
+      for(const p of parts){
+        p.y-=p.vy; p.x+=p.vx+Math.sin(t+p.y*.01)*.3; p.rot+=p.vr;
+        if(p.y<-30){Object.assign(p,mk());}
+        ctx.save(); ctx.globalAlpha=p.a*(0.7+0.3*Math.sin(t*2+p.x));
+        if(p.e){ctx.translate(p.x,p.y);ctx.rotate(p.rot);ctx.font=p.sz+"px serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(p.e,0,0);}
+        else{ctx.fillStyle=p.c;ctx.shadowColor=p.c;ctx.shadowBlur=12;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,6.28);ctx.fill();}
+        ctx.restore();
+      }
+      requestAnimationFrame(draw);
+    }
+    draw();
+  })();
 </script>
 </body>
 </html>
