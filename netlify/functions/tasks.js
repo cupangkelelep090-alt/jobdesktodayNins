@@ -42,11 +42,13 @@ export default async (req) => {
   }
 
   if (req.method === "PATCH") {
-    const { id, done } = await req.json();
+    const { id, done, inProgress, notified } = await req.json();
     const data = (await blobs.get(key, { type: "json" })) || [];
     const idx = data.findIndex((t) => t.id === id);
     if (idx === -1) return json(404, { error: "Task tidak ditemukan." });
-    data[idx].done = done;
+    if (typeof done === "boolean") data[idx].done = done;
+    if (typeof inProgress === "boolean") data[idx].inProgress = inProgress;
+    if (typeof notified === "boolean") data[idx].notified = notified;
     await blobs.setJSON(key, data);
     return json(200, { tasks: data });
   }
